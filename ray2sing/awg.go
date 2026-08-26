@@ -105,11 +105,13 @@ func AWGSingboxTxt(content string) (*T.Endpoint, error) {
 				peer.PresharedKey = val
 
 			case "AllowedIPs":
-				pfx, err := netip.ParsePrefix(val)
-				if err != nil {
-					return nil, fmt.Errorf("invalid AllowedIPs: %w", err)
+				for _, item := range strings.Split(val, ",") {
+					pfx, err := netip.ParsePrefix(strings.TrimSpace(item))
+					if err != nil {
+						return nil, fmt.Errorf("invalid AllowedIPs: %w", err)
+					}
+					peer.AllowedIPs = append(peer.AllowedIPs, pfx)
 				}
-				peer.AllowedIPs = badoption.Listable[netip.Prefix]{pfx}
 
 			case "Endpoint":
 				host, portStr, err := net.SplitHostPort(val)
@@ -146,7 +148,9 @@ func AWGSingboxTxt(content string) (*T.Endpoint, error) {
 	}
 	isAwg := jc+jmin+jmax+s1+s2+s3+s4 == 0 && h1+h2+h3+h4+i1+i2+i3+i4 == ""
 	noise := defaultWireguardNoiseOptions()
-	noise.FakePacket.Enabled = isAwg
+	// Fake packets are meant for censorship circumvention (WARP); a stock
+	// WireGuard server just sees junk. Keep them off for plain WG imports.
+	noise.FakePacket.Enabled = false
 	if true || isAwg {
 		// fmt.Println(">>out", C.TypeAwg)
 		return &T.Endpoint{
@@ -155,6 +159,7 @@ func AWGSingboxTxt(content string) (*T.Endpoint, error) {
 			Options: &T.WireGuardEndpointOptions{
 				PrivateKey: privateKey,
 				Address:    badoption.Listable[netip.Prefix](addresses),
+				MTU:        1280,
 				Peers: []T.WireGuardPeer{
 					T.WireGuardPeer{
 						Address:                     peer.Address,
