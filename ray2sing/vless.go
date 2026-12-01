@@ -1,6 +1,8 @@
 package ray2sing
 
 import (
+	"fmt"
+
 	T "github.com/sagernet/sing-box/option"
 )
 
@@ -18,6 +20,12 @@ func VlessSingbox(vlessURL string) (*T.Outbound, error) {
 	tlsOptions := getTLSOptions(decoded)
 	if tlsOptions.TLS != nil {
 		if security := decoded["security"]; security == "reality" {
+			if decoded["pbk"] == "" {
+				return nil, fmt.Errorf("missing reality public key (pbk)")
+			}
+			if tlsOptions.TLS.ServerName == "" {
+				return nil, fmt.Errorf("missing reality server_name (sni)")
+			}
 			tlsOptions.TLS.Reality = &T.OutboundRealityOptions{
 				Enabled:   true,
 				PublicKey: decoded["pbk"],

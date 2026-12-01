@@ -121,7 +121,7 @@ func WireGuardSingboxTxt(content string) (*T.Endpoint, error) {
 
 	return &T.Endpoint{
 		Type: C.TypeWireGuard,
-		Tag:  "wiregaurd",
+		Tag:  "wireguard",
 		Options: &T.WireGuardEndpointOptions{
 			PrivateKey: privateKey,
 			Address:    badoption.Listable[netip.Prefix](addresses),

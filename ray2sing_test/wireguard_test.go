@@ -60,7 +60,7 @@ PersistentKeepalive = 15
 		"endpoints": [
 		  {
 			"type": "wireguard",
-			"tag": "wiregaurd § 0",
+			"tag": "wireguard § 0",
 			"mtu": 1280,
 			"address": ["10.20.33.158/32", "fd00::2/128"],
 			"private_key": "aGVsbG8tcHJpdmF0ZS1rZXk=",

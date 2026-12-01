@@ -60,7 +60,7 @@ func getTLSOptions(decoded map[string]string) T.OutboundTLSOptionsContainer {
 		DisableSNI: getOneOfN(decoded, "", "nosni") != "",
 		ECH:        ECHOpts,
 	}
-	if fp != "" && !tlsOptions.DisableSNI {
+	if fp != "" && (!tlsOptions.DisableSNI || decoded["security"] == "reality") {
 		tlsOptions.UTLS = &option.OutboundUTLSOptions{
 			Enabled:     true,
 			Fingerprint: fp,
