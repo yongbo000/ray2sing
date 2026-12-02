@@ -1,24 +1,31 @@
 package ray2sing
 
 import (
+	"fmt"
+
 	T "github.com/sagernet/sing-box/option"
 )
 
+// VlessSingbox converts a `vless://` share link into a sing-box outbound.
+// This slim build only supports standard VLESS over TCP (optionally wrapped in
+// TLS or Reality) with an optional XTLS-Vision flow. Transports and multiplexing
+// are intentionally not parsed; the corresponding outbound fields stay nil.
 func VlessSingbox(vlessURL string) (*T.Outbound, error) {
 	u, err := ParseUrl(vlessURL, 443)
 	if err != nil {
 		return nil, err
 	}
 	decoded := u.Params
-	// fmt.Printf("Port %v deco=%v", port, decoded)
-	transportOptions, err := getTransportOptions(decoded)
-	if err != nil {
-		return nil, err
-	}
 
 	tlsOptions := getTLSOptions(decoded)
 	if tlsOptions.TLS != nil {
 		if security := decoded["security"]; security == "reality" {
+			if decoded["pbk"] == "" {
+				return nil, fmt.Errorf("missing reality public key (pbk)")
+			}
+			if tlsOptions.TLS.ServerName == "" {
+				return nil, fmt.Errorf("missing reality server_name (sni)")
+			}
 			tlsOptions.TLS.Reality = &T.OutboundRealityOptions{
 				Enabled:   true,
 				PublicKey: decoded["pbk"],
@@ -42,8 +49,6 @@ func VlessSingbox(vlessURL string) (*T.Outbound, error) {
 			PacketEncoding:              &packetEncoding,
 			Flow:                        decoded["flow"],
 			OutboundTLSOptionsContainer: tlsOptions,
-			Transport:                   transportOptions,
-			Multiplex:                   getMuxOptions(decoded),
 		},
 	}, nil
 }

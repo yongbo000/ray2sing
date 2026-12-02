@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"runtime"
-
 	"strconv"
 	"strings"
 
@@ -15,59 +14,18 @@ import (
 	E "github.com/sagernet/sing/common/exceptions"
 )
 
+// configTypes maps share-link schemes to outbound parsers.
+// This slim build only keeps VLESS; everything else was removed.
 var configTypes = map[string]ParserFunc{
-	"vmess://":     VmessSingbox,
-	"vless://":     VlessSingbox,
-	"trojan://":    TrojanSingbox,
-	"svmess://":    VmessSingbox,
-	"svless://":    VlessSingbox,
-	"strojan://":   TrojanSingbox,
-	"ss://":        ShadowsocksSingbox,
-	"tuic://":      TuicSingbox,
-	"hysteria://":  HysteriaSingbox,
-	"hysteria2://": Hysteria2Singbox,
-	"hy2://":       Hysteria2Singbox,
-	"ssh://":       SSHSingbox,
-	"naive://":     NaiveSingbox,
-
-	"ssconf://":  BeepassSingbox,
-	"direct://":  DirectSingbox,
-	"socks://":   SocksSingbox,
-	"phttp://":   HttpSingbox,
-	"phttps://":  HttpsSingbox,
-	"http://":    HttpSingbox,
-	"https://":   HttpsSingbox,
-	"xvmess://":  VmessXray,
-	"xvless://":  VlessXray,
-	"xtrojan://": TrojanXray,
-	"xdirect://": DirectXray,
-	"mieru://":   MieruSingbox,
-	"mierus://":  MieruSingbox,
-	"psiphon://": PsiphonSingbox,
-	"dnstt://":   DnsttSingbox,
+	"vless://": VlessSingbox,
 }
+
+// endpointParsers maps share-link schemes / document headers to endpoint parsers.
+// Only WireGuard (URL and `.conf`) is supported.
 var endpointParsers = map[string]EndpointParserFunc{
-	"wg://":        AWGSingbox,
-	"wireguard://": AWGSingbox,
-	"warp://":      WarpSingbox,
-	"awg://":       AWGSingbox,
-	"[Interface]":  AWGSingboxTxt,
-}
-var xrayConfigTypes = map[string]ParserFunc{
-	"vmess://":  VmessXray,
-	"vless://":  VlessXray,
-	"trojan://": TrojanXray,
-	"direct://": DirectXray,
-}
-
-func decodeUrlBase64IfNeeded(config string) string {
-	splt := strings.SplitN(config, "://", 2)
-	if len(splt) < 2 {
-		//return config
-	}
-	rest, _ := decodeBase64IfNeeded(splt[1])
-	// fmt.Println(rest, err)
-	return splt[0] + "://" + rest
+	"wg://":        WireGuardSingbox,
+	"wireguard://": WireGuardSingbox,
+	"[Interface]":  WireGuardSingboxTxt,
 }
 
 type OutEnd struct {
@@ -75,7 +33,7 @@ type OutEnd struct {
 	endpoint *T.Endpoint
 }
 
-func processSingleConfig(config string, useXrayWhenPossible bool) (outend *OutEnd, err error) {
+func processSingleConfig(config string) (outend *OutEnd, err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			outend = nil
@@ -85,23 +43,14 @@ func processSingleConfig(config string, useXrayWhenPossible bool) (outend *OutEn
 			err = E.New("Error in Parsing:", r, "Stack trace:", stackStr)
 		}
 	}()
-	// configDecoded := decodeUrlBase64IfNeeded(config)
 	outend = &OutEnd{}
-	if false && (useXrayWhenPossible || strings.Contains(config, "&core=xray")) {
-		for k, v := range xrayConfigTypes {
-			if strings.HasPrefix(config, k) {
-				outend.outbound, err = v(config)
-				break
-			}
+	for k, v := range configTypes {
+		if strings.HasPrefix(config, k) {
+			outend.outbound, err = v(config)
+			break
 		}
 	}
 	if outend.outbound == nil {
-		for k, v := range configTypes {
-			if strings.HasPrefix(config, k) {
-				outend.outbound, err = v(config)
-				break
-			}
-		}
 		for k, v := range endpointParsers {
 			if strings.HasPrefix(config, k) {
 				outend.endpoint, err = v(config)
@@ -123,11 +72,10 @@ func processSingleConfig(config string, useXrayWhenPossible bool) (outend *OutEn
 		outend.endpoint.Tag = outend.endpoint.Type
 	}
 
-	// json.MarshalIndent(configSingbox, "", "  ")
 	return outend, nil
 }
 
-func GenerateConfigLite(input string, useXrayWhenPossible bool) (*option.Options, error) {
+func GenerateConfigLite(input string) (*option.Options, error) {
 
 	configArray := expandDecodedConfig(input)
 
@@ -145,9 +93,8 @@ func GenerateConfigLite(input string, useXrayWhenPossible bool) (*option.Options
 		for i := len(chains) - 1; i >= 0; i-- {
 			chain1 := chains[i]
 
-			// fmt.Printf("%s", chain)
 			chain, _ := decodeBase64IfNeeded(chain1)
-			outend, err := processSingleConfig(chain, useXrayWhenPossible)
+			outend, err := processSingleConfig(chain)
 
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "Error in %s \n %v\n", config, err)
@@ -199,12 +146,12 @@ func GenerateConfigLite(input string, useXrayWhenPossible bool) (*option.Options
 
 func Ray2Singbox(ctx context.Context, configs string, useXrayWhenPossible bool) (out []byte, err error) {
 	convertedData, err := Ray2SingboxOptions(ctx, configs, useXrayWhenPossible)
-	// err = libbox.CheckConfigOptions(convertedData)
-	// if err != nil {
-	// 	return nil, err
-	// }
+	if err != nil {
+		return nil, err
+	}
 	return convertedData.MarshalJSONContext(ctx)
 }
+
 func Ray2SingboxOptions(ctx context.Context, configs string, useXrayWhenPossible bool) (out *option.Options, err error) {
 	defer func() {
 		if r := recover(); r != nil {
@@ -219,6 +166,6 @@ func Ray2SingboxOptions(ctx context.Context, configs string, useXrayWhenPossible
 
 	configs, _ = decodeBase64IfNeeded(configs)
 
-	convertedData, err := GenerateConfigLite(configs, useXrayWhenPossible)
+	convertedData, err := GenerateConfigLite(configs)
 	return convertedData, err
 }
