@@ -2,6 +2,7 @@ package ray2sing
 
 import (
 	"encoding/base64"
+	"errors"
 	"strings"
 )
 
@@ -27,8 +28,10 @@ func looksLikeBase64(s string) bool {
 // decodeBase64FaultTolerant tries many variants and returns the first successful decode.
 // If none succeed it returns an error containing the debug attempts.
 func decodeBase64FaultTolerant(raw string) (string, error) {
-
 	raw = strings.TrimSpace(raw)
+	if !looksLikeBase64(raw) {
+		return raw, errors.New("not base64")
+	}
 	if m := len(raw) % 4; m != 0 {
 		raw += strings.Repeat("=", 4-m)
 	}

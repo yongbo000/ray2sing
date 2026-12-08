@@ -21,7 +21,8 @@ func WireGuardSingboxTxt(content string) (*T.Endpoint, error) {
 		privateKey string
 		addresses  []netip.Prefix
 		mtu        uint32
-		peer       T.WireGuardPeer
+		peers      []T.WireGuardPeer
+		curPeer    *T.WireGuardPeer
 	)
 
 	section := ""
@@ -33,6 +34,12 @@ func WireGuardSingboxTxt(content string) (*T.Endpoint, error) {
 		}
 		if strings.HasPrefix(line, "[") && strings.HasSuffix(line, "]") {
 			section = strings.ToLower(strings.Trim(line, "[]"))
+			if section == "peer" {
+				peers = append(peers, T.WireGuardPeer{})
+				curPeer = &peers[len(peers)-1]
+			} else {
+				curPeer = nil
+			}
 			continue
 		}
 		parts := strings.SplitN(line, "=", 2)
@@ -65,11 +72,14 @@ func WireGuardSingboxTxt(content string) (*T.Endpoint, error) {
 				}
 			}
 		case "peer":
+			if curPeer == nil {
+				continue
+			}
 			switch key {
 			case "publickey":
-				peer.PublicKey = val
+				curPeer.PublicKey = val
 			case "presharedkey":
-				peer.PreSharedKey = val
+				curPeer.PreSharedKey = val
 			case "allowedips":
 				// AllowedIPs may be comma separated on a single line.
 				for _, item := range strings.Split(val, ",") {
@@ -77,11 +87,11 @@ func WireGuardSingboxTxt(content string) (*T.Endpoint, error) {
 					if item == "" {
 						continue
 					}
-					pfx, err := netip.ParsePrefix(item)
+					pfx, err := parsePrefixOrHost(item)
 					if err != nil {
 						return nil, fmt.Errorf("invalid AllowedIPs: %w", err)
 					}
-					peer.AllowedIPs = append(peer.AllowedIPs, pfx)
+					curPeer.AllowedIPs = append(curPeer.AllowedIPs, pfx)
 				}
 			case "endpoint":
 				host, portStr, err := net.SplitHostPort(val)
@@ -92,11 +102,11 @@ func WireGuardSingboxTxt(content string) (*T.Endpoint, error) {
 				if err != nil {
 					return nil, fmt.Errorf("invalid Endpoint port: %w", err)
 				}
-				peer.Address = host
-				peer.Port = uint16(port)
+				curPeer.Address = host
+				curPeer.Port = uint16(port)
 			case "persistentkeepalive":
 				v, _ := strconv.Atoi(val)
-				peer.PersistentKeepaliveInterval = uint16(v)
+				curPeer.PersistentKeepaliveInterval = uint16(v)
 			}
 		}
 	}
@@ -104,16 +114,21 @@ func WireGuardSingboxTxt(content string) (*T.Endpoint, error) {
 	if privateKey == "" {
 		return nil, errors.New("missing PrivateKey")
 	}
-	if peer.Address == "" || peer.Port == 0 {
-		return nil, errors.New("missing peer Endpoint")
+	if len(peers) == 0 {
+		return nil, errors.New("missing [Peer] section")
 	}
-	if peer.PublicKey == "" {
-		return nil, errors.New("missing peer PublicKey")
-	}
-	if len(peer.AllowedIPs) == 0 {
-		peer.AllowedIPs = badoption.Listable[netip.Prefix]([]netip.Prefix{
-			netip.MustParsePrefix("0.0.0.0/0"), netip.MustParsePrefix("::/0"),
-		})
+	for i := range peers {
+		if peers[i].Address == "" || peers[i].Port == 0 {
+			return nil, errors.New("missing peer Endpoint")
+		}
+		if peers[i].PublicKey == "" {
+			return nil, errors.New("missing peer PublicKey")
+		}
+		if len(peers[i].AllowedIPs) == 0 {
+			peers[i].AllowedIPs = badoption.Listable[netip.Prefix]([]netip.Prefix{
+				netip.MustParsePrefix("0.0.0.0/0"), netip.MustParsePrefix("::/0"),
+			})
+		}
 	}
 	if mtu == 0 {
 		mtu = 1280
@@ -126,7 +141,7 @@ func WireGuardSingboxTxt(content string) (*T.Endpoint, error) {
 			PrivateKey: privateKey,
 			Address:    badoption.Listable[netip.Prefix](addresses),
 			MTU:        mtu,
-			Peers:      []T.WireGuardPeer{peer},
+			Peers:      peers,
 		},
 	}, nil
 }
@@ -134,15 +149,19 @@ func WireGuardSingboxTxt(content string) (*T.Endpoint, error) {
 // WireGuardSingbox parses `wg://` and `wireguard://` URLs. URLs without query
 // parameters are treated as base64 or plain-text `.conf` documents.
 func WireGuardSingbox(raw string) (*T.Endpoint, error) {
+	body := raw
 	splt := strings.SplitN(raw, "://", 2)
 	if len(splt) == 2 {
 		d, _ := decodeBase64IfNeeded(splt[1])
+		body = d
 		raw = splt[0] + "://" + d
 	}
 	u, err := ParseUrl(raw, 0)
 	if err != nil || len(u.Params) == 0 {
-		if end, err2 := WireGuardSingboxTxt(raw); err2 == nil {
+		if end, err2 := WireGuardSingboxTxt(body); err2 == nil {
 			return end, nil
+		} else if err == nil {
+			err = err2
 		}
 		return nil, err
 	}

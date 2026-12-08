@@ -7,10 +7,7 @@ import (
 )
 
 func buildRegex() *regexp.Regexp {
-	prefixSet := map[string]struct{}{
-		"#":  {},
-		"//": {},
-	}
+	prefixSet := map[string]struct{}{}
 
 	for k := range configTypes {
 		prefixSet[k] = struct{}{}
@@ -83,7 +80,16 @@ func expandDecodedConfig(configs string) []string {
 		if err != nil {
 			configDecoded = config
 		}
-		configs2 = append(configs2, strings.Split(strings.ReplaceAll(configDecoded, "\r", "\n"), "\n")...)
+		for _, line := range strings.Split(strings.ReplaceAll(configDecoded, "\r", "\n"), "\n") {
+			trimmed := strings.TrimSpace(line)
+			// Drop standalone comment lines before splitting by prefix so a
+			// `# comment` inside a WireGuard `.conf` never slices `[Interface]`
+			// away from its `[Peer]` section.
+			if trimmed == "" || strings.HasPrefix(trimmed, "#") || strings.HasPrefix(trimmed, "//") {
+				continue
+			}
+			configs2 = append(configs2, line)
+		}
 	}
 
 	newConfigs := splitByPrefix(strings.Join(configs2, "\n"))

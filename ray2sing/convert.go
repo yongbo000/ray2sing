@@ -97,7 +97,15 @@ func GenerateConfigLite(input string) (*option.Options, error) {
 			outend, err := processSingleConfig(chain)
 
 			if err != nil {
-				fmt.Fprintf(os.Stderr, "Error in %s \n %v\n", config, err)
+				// Never log raw config strings to stderr (they contain VLESS
+				// UUIDs and WireGuard private keys).
+				scheme := config
+				if idx := strings.Index(scheme, "://"); idx != -1 {
+					scheme = scheme[:idx+3] + "<redacted>"
+				} else if len(scheme) > 20 {
+					scheme = scheme[:20] + "...<redacted>"
+				}
+				fmt.Fprintf(os.Stderr, "Error parsing %s: %v\n", scheme, err)
 
 				continue
 			}
@@ -159,7 +167,7 @@ func Ray2SingboxOptions(ctx context.Context, configs string, useXrayWhenPossible
 			stackTrace := make([]byte, 1024)
 			s := runtime.Stack(stackTrace, false)
 			stackStr := fmt.Sprint(string(stackTrace[:s]))
-			err = E.New("Error in Parsing", configs, r, "Stack trace:", stackStr)
+			err = E.New("Error in Parsing: ", r, " Stack trace: ", stackStr)
 
 		}
 	}()

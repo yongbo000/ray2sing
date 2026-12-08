@@ -1,8 +1,8 @@
 package ray2sing_test
 
 import (
+	"encoding/base64"
 	"testing"
-
 )
 
 // TestWireGuardURL covers `wg://` / `wireguard://` share links.
@@ -79,4 +79,41 @@ PersistentKeepalive = 15
 	  }
 	`
 	CheckUrlAndJson(conf, expectedJSON, t)
+}
+
+func TestWireGuardConfWithCommentsAndBase64URI(t *testing.T) {
+	conf := `# home tunnel config
+[Interface]
+PrivateKey = aGVsbG8tcHJpdmF0ZS1rZXk=
+Address = 10.20.33.158/32
+# peer comment between Interface and Peer must not split the block
+[Peer]
+PublicKey = cGVlci1wdWJsaWMta2V5
+AllowedIPs = 192.168.10.0/24
+Endpoint = 8.1.10.26:51820
+`
+	expectedJSON := `
+	{
+		"outbounds": [],
+		"endpoints": [
+		  {
+			"type": "wireguard",
+			"tag": "wireguard § 0",
+			"mtu": 1280,
+			"address": ["10.20.33.158/32"],
+			"private_key": "aGVsbG8tcHJpdmF0ZS1rZXk=",
+			"peers": [
+			  {
+				"address": "8.1.10.26",
+				"port": 51820,
+				"public_key": "cGVlci1wdWJsaWMta2V5",
+				"allowed_ips": ["192.168.10.0/24"]
+			  }
+			]
+		  }
+		]
+	  }
+	`
+	CheckUrlAndJson(conf, expectedJSON, t)
+	CheckUrlAndJson("wg://"+base64.StdEncoding.EncodeToString([]byte(conf)), expectedJSON, t)
 }

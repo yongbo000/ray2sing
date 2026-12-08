@@ -39,6 +39,11 @@ func VlessSingbox(vlessURL string) (*T.Outbound, error) {
 		packetEncoding = "xudp"
 	}
 
+	flow := decoded["flow"]
+	if flow == "xtls-rprx-vision-udp443" {
+		flow = "xtls-rprx-vision"
+	}
+
 	return &T.Outbound{
 		Tag:  u.Name,
 		Type: "vless",
@@ -47,7 +52,7 @@ func VlessSingbox(vlessURL string) (*T.Outbound, error) {
 			ServerOptions:               u.GetServerOption(),
 			UUID:                        u.Username,
 			PacketEncoding:              &packetEncoding,
-			Flow:                        decoded["flow"],
+			Flow:                        flow,
 			OutboundTLSOptionsContainer: tlsOptions,
 		},
 	}, nil
